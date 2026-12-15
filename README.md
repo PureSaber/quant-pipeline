@@ -1,5 +1,16 @@
 # quant-pipeline
 
+## 先选要运行的流程
+
+| 用途 | 起步与输入 | 如何确认 |
+|---|---|---|
+| 基础编排 | Python ≥3.10，按 [Install](#install) 安装后运行 `quant-pipe run --config configs/daily_paper.yaml --dry-run` | 核对展开的步骤和路径；预览不会执行模拟盘步进 |
+| 固定研究与历史复核 | 使用 [固定研究配置](https://github.com/PureSaber/quant-workspace/tree/main/profiles/research-workbench) 中的提交和依赖组合 | 查看研究目录、验证记录、失败诊断 |
+| Studio 后台因子 | 按 [独立队列](docs/durable-research.md) 和 [六仓安装配置](https://github.com/PureSaber/quant-workspace/tree/main/profiles/durable-research) 连接共享快照、任务库和独立 Worker | 在 Studio 的 `/durable-research` 核对尝试记录与产物，网页启动不负责消费队列 |
+| ETF 每日运行 | [Studio 运维指南](https://github.com/PureSaber/quant-studio/blob/main/docs/etf-operations.md) 中的 `QUANT_STUDIO_ETF_OPERATIONS` 配合 `quant-pipeline-operations` 解释器 | 先从 `/today` 查看账户最后成功日、行情日期和任务状态；旧账户保留原有冻结环境 |
+
+`configs/daily_paper.yaml` 使用相邻 Workspace 的默认配置，包含模拟步进、风险检查和报告生成。预览前将 `QUANT_WORKSPACE_ROOT` 指向各仓库的共同父目录；执行前核对策略目录与输出位置。此示例不代表 ETF 每日运行已配置。
+
 Optional Linux Docker research containment is available through `quant-isolate`,
 the `run_isolated` API and explicitly configured pipeline steps. See
 [research isolation](docs/research-isolation.md) for supported hosts, exact image
