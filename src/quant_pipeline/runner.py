@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import shlex
 import subprocess
 import time
@@ -12,6 +13,7 @@ from typing import Any
 import yaml
 
 from quant_pipeline.logging_util import write_step_failure_log
+from quant_pipeline.schema import validate_config
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +28,8 @@ class StepResult:
     duration_s: float
     stdout: str = ""
     stderr: str = ""
+    cwd: str | None = None
+    preview: bool = False
 
 
 @dataclass
@@ -35,7 +39,7 @@ class PipelineResult:
 
     @property
     def ok(self) -> bool:
-        return all(s.exit_code == 0 for s in self.steps)
+        return bool(self.steps) and all(s.exit_code == 0 for s in self.steps)
 
 
 class PipelineExpandError(KeyError):
@@ -43,13 +47,29 @@ class PipelineExpandError(KeyError):
 
 
 def _expand(text: str, env: dict[str, str], *, step_name: str = "step") -> str:
+    # Substitute named variables once. Literal braces in JSON or GUID paths are data.
+    pattern = r"\$?\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)|%([A-Za-z_]\w*)%"
+
+    def substitute(match: re.Match) -> str:
+        key = next(value for value in match.groups() if value is not None)
+        if key not in env and match[0].startswith(("$", "%")):
+            return os.environ[key]
+        return str(env[key])
+
     try:
-        return os.path.expandvars(text).format(**env)
+        return re.sub(pattern, substitute, text)
     except KeyError as exc:
         missing = exc.args[0]
         raise PipelineExpandError(
             f"Step {step_name!r}: missing template key {missing!r} in {text!r}"
         ) from exc
+
+
+def _working_directory(raw: str, env: dict[str, str], step_name: str) -> Path:
+    expanded = _expand(raw, env, step_name=step_name)
+    if not expanded.strip():
+        raise ValueError(f"{step_name}: working directory is empty")
+    return Path(expanded).resolve()
 
 
 def _build_env(
@@ -58,7 +78,9 @@ def _build_env(
     env = dict(os.environ)
     if extra:
         env.update(extra)
-    if workspace_config and Path(workspace_config).is_file():
+    if workspace_config and not workspace_config.is_file():
+        raise ValueError(f"Workspace config not found: {workspace_config}")
+    if workspace_config:
         try:
             from quant_workspace.loader import load_workspace
         except ImportError as exc:
@@ -153,6 +175,16 @@ def run_pipeline(
     config_path: Path, *, dry_run: bool = False, stop_on_error: bool = True
 ) -> PipelineResult:
     cfg = yaml.safe_load(Path(config_path).read_text(encoding="utf-8")) or {}
+    if not isinstance(cfg, dict):
+        raise TypeError("Expected a pipeline mapping")
+    if not isinstance(cfg.get("env", {}), dict) or any(
+        not isinstance(key, str) or not isinstance(value, str)
+        for key, value in cfg.get("env", {}).items()
+    ):
+        raise ValueError("Expected string environment variables")
+    errors = [m for m in validate_config(cfg, strict=True) if not m.startswith("WARN:")]
+    if errors:
+        raise ValueError("; ".join(errors))
     name = str(cfg.get("name", config_path.stem))
     workspace_cfg = cfg.get("workspace")
     ws_path = Path(workspace_cfg) if workspace_cfg else None
@@ -163,21 +195,41 @@ def run_pipeline(
     run_id = _expand(str(cfg.get("run_id") or name), env, step_name="pipeline.run_id")
     env["QUANT_PIPELINE_RUN_ID"] = run_id
     cwd_raw = cfg.get("cwd")
-    cwd = Path(_expand(str(cwd_raw), env, step_name="pipeline.cwd")).resolve() if cwd_raw else None
+    cwd = _working_directory(cwd_raw, env, "pipeline.cwd") if cwd_raw is not None else None
 
     error_log_dir = cfg.get("error_log_dir")
     result = PipelineResult(name=name)
-    for raw_step in cfg.get("steps") or []:
+    # Validate the whole plan before allowing any step to write.
+    plan = []
+    for raw_step in cfg["steps"]:
         step_name = str(raw_step.get("name", "step"))
-        command = _expand(str(raw_step["cmd"]), env, step_name=step_name)
+        cmd = raw_step["cmd"]
+        if isinstance(cmd, list):
+            argv = [_expand(arg, env, step_name=step_name) for arg in cmd]
+            raw_step = {**raw_step, "cmd": argv}
+            command = subprocess.list2cmdline(argv) if os.name == "nt" else shlex.join(argv)
+        else:
+            command = _expand(cmd, env, step_name=step_name)
+        resolved, use_shell = _resolve_argv(raw_step, command)
+        if (
+            not command.strip()
+            or not resolved
+            or (not use_shell and not resolved[0].strip().strip("\"'").strip())
+        ):
+            raise ValueError(f"{step_name}: command is empty")
+        step_cwd = cwd or Path.cwd()
+        if raw_step.get("cwd"):
+            step_cwd = _working_directory(raw_step["cwd"], env, step_name)
+        if not step_cwd.is_dir():
+            raise ValueError(f"{step_name}: working directory not found: {step_cwd}")
+        plan.append((step_name, command, step_cwd, raw_step))
+
+    for step_name, command, step_cwd, raw_step in plan:
         if dry_run:
             result.steps.append(
-                StepResult(name=step_name, command=command, exit_code=0, duration_s=0.0)
+                StepResult(step_name, command, 0, 0.0, cwd=str(step_cwd), preview=True)
             )
             continue
-        step_cwd = cwd
-        if raw_step.get("cwd"):
-            step_cwd = Path(_expand(str(raw_step["cwd"]), env, step_name=step_name)).resolve()
         step_result = run_step(
             step_name,
             command,
@@ -185,6 +237,8 @@ def run_pipeline(
             env=env,
             raw_step=raw_step,
         )
+        step_result.cwd = str(step_cwd)
+        step_result.command = command
         result.steps.append(step_result)
         if stop_on_error and step_result.exit_code != 0:
             if error_log_dir:
