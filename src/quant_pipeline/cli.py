@@ -5,6 +5,8 @@ import json
 import sys
 from pathlib import Path
 
+import yaml
+
 from quant_pipeline.runner import load_pipeline_config, run_pipeline
 from quant_pipeline.v2_models import PipelineV2Error
 
@@ -29,7 +31,13 @@ def _print_v2_result(result, *, as_json: bool) -> None:
 
 def cmd_run(args: argparse.Namespace) -> int:
     config_path = Path(args.config)
-    config = load_pipeline_config(config_path)
+    try:
+        config = load_pipeline_config(config_path)
+        if not isinstance(config, dict):
+            raise TypeError("Expected a pipeline mapping")
+    except (TypeError, ValueError, OSError, yaml.YAMLError) as exc:
+        print(f"Pipeline configuration unavailable: {exc}", file=sys.stderr)
+        return 2
     if config.get("schema_version") == "2.0.0":
         from quant_pipeline.dag_runner import DagRunner
         from quant_pipeline.dag_schema import load_pipeline_spec
@@ -51,9 +59,13 @@ def cmd_run(args: argparse.Namespace) -> int:
     if args.resume:
         print("--resume is only available for schema_version 2.0.0", file=sys.stderr)
         return 2
-    result = run_pipeline(
-        Path(args.config), dry_run=args.dry_run, stop_on_error=not args.continue_on_error
-    )
+    try:
+        result = run_pipeline(
+            config_path, dry_run=args.dry_run, stop_on_error=not args.continue_on_error
+        )
+    except (KeyError, ValueError, TypeError, OSError, yaml.YAMLError) as exc:
+        print(f"Pipeline failed: {exc}", file=sys.stderr)
+        return 2
     payload = {
         "name": result.name,
         "ok": result.ok,
@@ -61,7 +73,9 @@ def cmd_run(args: argparse.Namespace) -> int:
             {
                 "name": s.name,
                 "command": s.command,
-                "exit_code": s.exit_code,
+                "cwd": s.cwd,
+                "status": "preview" if s.preview else "succeeded" if s.exit_code == 0 else "failed",
+                "exit_code": None if s.preview else s.exit_code,
                 "duration_s": s.duration_s,
                 "stderr": s.stderr[-500:] if s.stderr else "",
             }
@@ -72,6 +86,9 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(json.dumps(payload, indent=2, ensure_ascii=False))
     else:
         for step in result.steps:
+            if step.preview:
+                print(f"[PREVIEW] {step.name} 未执行 | {step.cwd} | {step.command}")
+                continue
             status = "OK" if step.exit_code == 0 else "FAIL"
             print(f"[{status}] {step.name} ({step.duration_s}s) exit={step.exit_code}")
             if step.exit_code != 0 and step.stderr:
