@@ -24,6 +24,9 @@ def validate_config(cfg: dict[str, Any], *, strict: bool = False) -> list[str]:
             msg = f"Unknown top-level key: {key!r}"
             issues.append(msg if strict else f"WARN: {msg}")
 
+    for field in ("cwd", "workspace"):
+        if field in cfg and (not isinstance(cfg[field], str) or not cfg[field].strip()):
+            issues.append(f"{field} must be a nonempty string")
     steps = cfg.get("steps")
     if not isinstance(steps, list) or not steps:
         issues.append("steps must be a non-empty list")
@@ -35,6 +38,19 @@ def validate_config(cfg: dict[str, Any], *, strict: bool = False) -> list[str]:
             continue
         if "cmd" not in step:
             issues.append(f"steps[{idx}] missing required key 'cmd'")
+        else:
+            cmd = step["cmd"]
+            if isinstance(cmd, list):
+                if not cmd or not all(isinstance(arg, str) for arg in cmd) or not cmd[0].strip():
+                    issues.append(f"steps[{idx}] expected a nonempty argv list of strings")
+                if step.get("shell"):
+                    issues.append(f"steps[{idx}] shell requires a string command")
+            elif not isinstance(cmd, str) or not cmd.strip():
+                issues.append(f"steps[{idx}] command is empty or invalid")
+        if not isinstance(step.get("shell", False), bool):
+            issues.append(f"steps[{idx}] shell must be boolean")
+        if "cwd" in step and (not isinstance(step["cwd"], str) or not step["cwd"].strip()):
+            issues.append(f"steps[{idx}] cwd must be a nonempty string")
         if "name" not in step:
             issues.append(f"WARN: steps[{idx}] missing 'name'")
         for key in step:
