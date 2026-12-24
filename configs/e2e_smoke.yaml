@@ -4,7 +4,7 @@ workspace: ../../quant-workspace/configs/default.workspace.yaml
 steps:
   - name: regime_detect
     cwd: "{QW_QUANT_REGIME_REPO}"
-    cmd: quant-regime detect --config configs/default.yaml --out state/regime.json
+    cmd: quant-regime detect --config configs/paper-demo.yaml --out state/regime.json
 
   - name: paper_step
     cwd: "{QW_QUANT_PAPER_SIM_REPO}"
