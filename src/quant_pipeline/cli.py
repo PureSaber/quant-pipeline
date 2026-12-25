@@ -91,7 +91,7 @@ def cmd_run(args: argparse.Namespace) -> int:
                 continue
             status = "OK" if step.exit_code == 0 else "FAIL"
             print(f"[{status}] {step.name} ({step.duration_s}s) exit={step.exit_code}")
-            if step.exit_code != 0 and step.stderr:
+            if step.stderr and (step.exit_code != 0 or "risk=warming_up" in step.stderr):
                 print(step.stderr.strip())
     return 0 if result.ok else 1
 
