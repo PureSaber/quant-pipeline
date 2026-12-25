@@ -72,3 +72,26 @@ def test_explicit_studio_scan(tmp_path, monkeypatch):
     manifest.write_text("{}")
     assert demo.scan() == 0
     assert calls == [["quant-lab", "scan", "--root", str(output.resolve())]]
+
+
+def test_scan_etf_attempts_and_mixed_studies(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setenv("QUANT_STUDIO_RUNS_ROOT", str(tmp_path))
+    monkeypatch.setattr(demo.subprocess, "run", lambda cmd, **kw: calls.append(cmd))
+
+    def add(relative):
+        run = tmp_path / relative
+        manifest = run / "standard/v2/run_manifest.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text("{}")
+        return ["quant-lab", "scan", "--root", str(run.resolve())]
+
+    add("etf/strategy-output/archive/copy")
+    second = add("etf/strategy-output/attempts/b")
+    first = add("etf/strategy-output/attempts/a")
+    assert demo.scan() == 0
+    assert calls == [first, second]
+    calls.clear()
+    ordinary = add("stock/strategy-output/study")
+    assert demo.scan() == 0
+    assert calls == [first, second, ordinary]

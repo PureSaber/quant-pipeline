@@ -221,5 +221,7 @@ reporting finished, never risk clearance. A replay mismatch, a different critica
 alert or a failed risk check on later dates stops this fixture.
 
 Set `QUANT_STUDIO_RUNS_ROOT` to an absolute, trusted Studio runs directory
-to index standard v2 strategy outputs in Lab before HTML export. Empty or linked
+to index standard v2 strategy outputs in Lab before HTML export. Both direct
+study directories and ETF runs under `strategy-output/attempts/<id>` are scanned.
+Each attempt is a separate result. Empty or linked
 manifest paths fail. Leave it unset to use Lab's existing workspace configuration.

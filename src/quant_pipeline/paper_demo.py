@@ -102,7 +102,13 @@ def scan() -> int:
     if not root.is_absolute() or not root.is_dir():
         raise ValueError("Expected an absolute Studio runs directory")
     root = root.resolve()
-    paths = sorted(root.glob("*/strategy-output/*/standard/v2/run_manifest.json"))
+    # ETF studies keep one standard run per attempt. Limit discovery to the
+    # two Studio layouts so unrelated archives and input copies stay out.
+    paths = sorted(
+        path
+        for layout in ("*", "attempts/*")
+        for path in root.glob(f"*/strategy-output/{layout}/standard/v2/run_manifest.json")
+    )
     if not paths:
         raise ValueError("No standard v2 Studio outputs found")
     for path in paths:
