@@ -205,3 +205,23 @@ quant-workspace的`stack.json`与公共依赖锁共同定义独立的集成快�
 `account_policy` 默认仍为 `independent`；连续账户需显式选择，且不能拼接独立资金账户来冒充连续选择路径。
 本批联合锁文件保留报告端的固定公共包约束，并增加经验证的 arch/statsmodels 组合与新应用提交。
 使用方法、锁文件重建、嵌套验证入口及限制见 [研究可信度指南](docs/RESEARCH_INTEGRITY_11_20.md)。
+
+## Daily paper fixture
+
+Install the pipeline CLI again to expose `quant-pipe-demo`. Put the dedicated
+`quant-paper` executable (quant-execution 0.5.1) on PATH alongside `quant-regime`,
+`quant-lab` and `quant-risk`. Keep the research interpreter (quant-execution
+0.6.0) separate and do not share PYTHONPATH across interpreters.
+
+Run `quant-pipe run --config configs/daily_paper.yaml --json` from this repository
+in an isolated sibling workspace. A verified single observation can continue to
+reporting with `risk=warming_up` in the step's stderr. The critical
+`state/alerts.json` remains unavailable. Pipeline success only indicates that
+reporting finished, never risk clearance. A replay mismatch, a different critical
+alert or a failed risk check on later dates stops this fixture.
+
+Set `QUANT_STUDIO_RUNS_ROOT` to an absolute, trusted Studio runs directory
+to index standard v2 strategy outputs in Lab before HTML export. Both direct
+study directories and ETF runs under `strategy-output/attempts/<id>` are scanned.
+Each attempt is a separate result. Empty or linked
+manifest paths fail. Leave it unset to use Lab's existing workspace configuration.

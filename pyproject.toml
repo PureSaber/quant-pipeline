@@ -36,6 +36,7 @@ dev = [
 ]
 
 [project.scripts]
+quant-pipe-demo = "quant_pipeline.paper_demo:main"
 quant-pipe = "quant_pipeline.cli:main"
 quant-research = "quant_pipeline.research_workbench:main"
 quant-research-web = "quant_pipeline.research_web:main"
